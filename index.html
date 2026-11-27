@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>S-tier Showdown</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap">
+<style>
+:root{--bg:#fff4fa;--card:#fff;--ink:#2a1236;--mute:#7b6388;--line:#f0d6e8;--accent:#ff3d9a;
+--S:#ff5d6c;--A:#ffa04d;--B:#ffd84d;--C:#8fdc6b;--D:#5cc7f2;--F:#a98cf0;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b0d26;--card:#2b1640;--ink:#fbeaff;--mute:#b79ac8;--line:#432260}}
+:root[data-theme="dark"]{--bg:#1b0d26;--card:#2b1640;--ink:#fbeaff;--mute:#b79ac8;--line:#432260}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Trebuchet MS",system-ui,sans-serif;min-height:100vh}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px;text-align:center}
+h1{font-size:2rem;margin:12px 0 4px;letter-spacing:-.5px}
+p{color:var(--mute);margin:6px 0 16px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:20px;margin:14px 0}
+input{width:100%;font:inherit;font-size:1.1rem;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);margin:6px 0;text-align:center}
+#code{text-transform:uppercase;letter-spacing:6px;font-weight:bold}
+.big,.chip b{font-family:"Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif}
+textarea{width:100%;font:inherit;padding:10px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);margin:6px 0}
+.cmp .chip{padding:3px 6px;gap:3px}.cmp .chip b{font-size:1.2rem}.cmp .nm{max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem}
+button{font:inherit;font-weight:bold;border:0;border-radius:14px;padding:13px 18px;background:var(--accent);color:#fff;cursor:pointer;font-size:1.05rem;margin:4px}
+button.ghost{background:transparent;color:var(--mute);border:2px solid var(--line)}
+button:disabled{opacity:.5}
+.big{font-size:5rem;line-height:1.1}
+.roomcode{font-size:3rem;font-weight:bold;letter-spacing:10px;color:var(--accent)}
+.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tiers button{font-size:2rem;padding:18px 0;color:#2a1236}
+.row{display:flex;align-items:stretch;margin:6px 0;border-radius:12px;overflow:hidden;background:var(--card);border:2px solid var(--line);min-height:62px}
+.lab{width:56px;display:flex;align-items:center;justify-content:center;font-size:1.6rem;font-weight:bold;color:#2a1236;flex:none}
+.slot{flex:1;display:flex;flex-wrap:wrap;gap:6px;padding:6px;align-items:center;text-align:left}
+.chip{background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:4px 8px;font-size:.85rem;display:flex;align-items:center;gap:4px;animation:pop .5s}
+.chip b{font-size:1.4rem}
+.chip.cur{border-color:var(--accent);animation:pulse 1.2s infinite}
+@keyframes pop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes pulse{50%{transform:scale(1.07)}}
+.pl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.pl span{background:var(--bg);border:2px solid var(--line);border-radius:999px;padding:6px 12px}
+.pl span.done{border-color:var(--C)}
+.err{color:#e0245e;min-height:1.2em}
+</style>
+</head>
+<body>
+<main id="app"><h1>🏆 S-tier Showdown</h1><p>Loading…</p></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// PASTE YOUR FIREBASE CONFIG HERE (Project settings > Your apps > Web app)
+const FIREBASE_CONFIG={
+  apiKey:"PASTE_ME",
+  authDomain:"PASTE_ME",
+  projectId:"PASTE_ME",
+  storageBucket:"PASTE_ME",
+  messagingSenderId:"PASTE_ME",
+  appId:"PASTE_ME"
+};
+</script>
+<script>
+let CANDY=[
+ {n:"Sour Patch Kids",e:"🟢"},{n:"Reese’s Cups",e:"🥜"},{n:"Skittles",e:"🌈"},
+ {n:"Twizzlers",e:"🍓"},{n:"Snickers",e:"🍫"}];
+const DEFAULT=CANDY;
+const TIERS=["S","A","B","C","D","F"];
+const COL=["--S","--A","--B","--C","--D","--F"];
+const $=document.getElementById("app");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let db,uid,code=null,name="",room=null,players=[],mine={},err="",advFor=-1,timer=null,unsubs=[],ready=false,detail=-1;
+
+async function init(){
+  try{
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db=firebase.firestore();
+    ready=true;
+    try{uid=sessionStorage.getItem("ctid")}catch(e){}
+    if(!uid){uid="p"+Math.random().toString(36).slice(2,10)+Date.now().toString(36);try{sessionStorage.setItem("ctid",uid)}catch(e){}}
+  }catch(e){ready=false}
+  try{const s=sessionStorage.getItem("ct");if(s&&ready){const o=JSON.parse(s);name=o.name;enter(o.code)}}catch(e){}
+  render();
+}
+const rd=c=>db.doc("rooms/"+c);
+const pd=()=>db.doc("rooms/"+code+"/players/"+uid);
+
+async function create(){
+  name=document.getElementById("name").value.trim();
+  if(!name){err="Pick a name first!";return render()}
+  const c=Array.from({length:4},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.floor(Math.random()*24)]).join("");
+  try{await rd(c).set({host:uid,phase:"lobby",idx:0});await join(c)}catch(e){err="Couldn’t create room (do you have edit access?)";render()}
+}
+async function joinClick(){
+  name=document.getElementById("name").value.trim();
+  const c=document.getElementById("code").value.trim().toUpperCase();
+  if(!name||c.length!==4){err="Need a name and a 4-letter code.";return render()}
+  try{const s=await rd(c).get();if(!s.exists){err="No room with that code.";return render()}await join(c)}
+  catch(e){err="Couldn’t join that room.";render()}
+}
+async function join(c){
+  const ex=await db.doc("rooms/"+c+"/players/"+uid).get();
+  mine=ex.exists&&ex.data().votes?{...ex.data().votes}:{};
+  await db.doc("rooms/"+c+"/players/"+uid).set({name,votes:mine});
+  try{sessionStorage.setItem("ct",JSON.stringify({code:c,name}))}catch(e){}
+  enter(c);
+}
+function enter(c){
+  code=c;err="";
+  unsubs.forEach(u=>u());
+  unsubs=[
+    rd(c).onSnapshot(s=>{room=s.exists?s.data():null;CANDY=room&&room.list&&room.list.length?room.list:DEFAULT;render();checkAdvance()}),
+    db.collection("rooms/"+c+"/players").onSnapshot(s=>{
+      players=s.docs.map(d=>({id:d.id,...d.data()}));
+      const me=players.find(p=>p.id===uid);if(me&&me.votes)mine={...me.votes};
+      render();checkAdvance()})
+  ];
+}
+function leave(){unsubs.forEach(u=>u());unsubs=[];code=null;room=null;players=[];clearTimeout(timer);advFor=-1;try{sessionStorage.removeItem("ct")}catch(e){}render()}
+async function start(){
+  const el=document.getElementById("lst");const t=el?el.value.trim():"";
+  const u={phase:"vote",idx:0};if(t)u.list=parse(t).slice(0,40);
+  await rd(code).update(u);
+}
+async function vote(t){
+  const i=room.idx;revoting=-1;if(mine[i]===t){render();return}
+  mine={...mine,[i]:t};detail=-1;render();
+  saving=saving.then(()=>pd().set({name,votes:mine})).catch(()=>{});await saving;
+}
+async function next(i){
+  clearTimeout(timer);
+  if(!room||room.idx!==i||room.phase!=="vote")return;
+  const n=i+1;await rd(code).update({idx:n,phase:n>=CANDY.length?"final":"vote"});
+}
+function checkAdvance(){}
+function tierOf(i){
+  const v=players.map(p=>p.votes&&p.votes[i]).filter(x=>x!=null);
+  if(!v.length)return null;
+  const avg=v.reduce((a,b)=>a+b,0)/v.length;
+  return {t:5-Math.round(5-avg),avg,n:v.length};
+}
+function showDetail(i){detail=detail===i?-1:i;render()}
+let editing=false,revoting=-1,confirmEnd=false,saving=Promise.resolve();
+function parse(t){
+  const L=t.split("\n").map(l=>l.trim().replace(/^\d+[.)]\s+/,"")).filter(Boolean);
+  const codes=L.length&&L.every(l=>/^[A-Z]{2}\s+\S/.test(l));
+  return L.map(l=>{
+    const m=l.match(/^(\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?)\s*(.*)$/u);
+    if(m)return {e:m[1],n:m[2]||m[1]};
+    const k=codes&&l.match(/^([A-Z]{2})\s+(.+)$/);
+    if(k)return {e:String.fromCodePoint(...[...k[1]].map(ch=>127397+ch.charCodeAt(0))),n:k[2]};
+    return {e:"⭐",n:l};
+  });
+}
+async function saveList(){
+  const l=parse(document.getElementById("lst").value).slice(0,40);
+  await rd(code).update({list:l});
+}
+function fixUI(i,host){
+  if(!host)return "";
+  if(!editing)return `<div><button class="ghost" onclick="editing=true;render()">✏️ Fix name</button>${confirmEnd?`<button onclick="endGame()">Yes, end it</button><button class="ghost" onclick="confirmEnd=false;render()">No</button>`:`<button class="ghost" onclick="confirmEnd=true;render()">🏁 End game early</button>`}</div>`;
+  const c=CANDY[i];
+  return `<div class="card"><input id="fix" value="${esc(c.e+" "+c.n)}"><button onclick="saveFix(${i})">Save</button><button class="ghost" onclick="editing=false;render()">Cancel</button></div>`;
+}
+async function endGame(){confirmEnd=false;await rd(code).update({phase:"final"})}
+async function saveFix(i){
+  const v=parse(document.getElementById("fix").value)[0];editing=false;
+  if(!v){render();return}
+  const l=CANDY.map(x=>({e:x.e,n:x.n}));l[i]=v;
+  await rd(code).update({list:l});
+}
+function breakdown(){
+  if(detail<0)return"";
+  const c=CANDY[detail],r=tierOf(detail);
+  const rows=TIERS.map((T,ti)=>{
+    const ps=players.filter(p=>p.votes&&p.votes[detail]===ti);
+    return ps.length?`<div class="row"><div class="lab" style="background:var(${COL[ti]})">${T}</div><div class="slot">${ps.map(p=>`<span class="chip">${esc(p.name)}</span>`).join("")}</div></div>`:"";
+  }).join("");
+  const pend=players.filter(p=>!(p.votes&&p.votes[detail]!=null));
+  return `<div class="card"><b>${c.e} ${esc(c.n)}</b> · average ${r?(5-r.avg).toFixed(1):"–"}/5 from ${r?r.n:0} vote${r&&r.n===1?"":"s"}<div style="margin-top:10px">${rows}</div>${pend.length?`<p>Not voted: ${pend.map(p=>esc(p.name)).join(", ")}</p>`:""}<button class="ghost" onclick="showDetail(-1)">Close</button></div>`;
+}
+function board(upTo,curIdx){
+  const rows=TIERS.map((T,ti)=>{
+    const chips=CANDY.map((c,i)=>({c,i,r:i<=upTo?tierOf(i):null})).filter(x=>x.r&&x.r.t===ti)
+      .map(x=>`<div class="chip ${x.i===curIdx?"cur":""}" style="cursor:pointer" onclick="showDetail(${x.i})" title="avg ${(5-x.r.avg).toFixed(1)}/5"><b>${x.c.e}</b><span class="nm">${esc(x.c.n)}</span></div>`).join("");
+    return `<div class="row"><div class="lab" style="background:var(${COL[ti]})">${T}</div><div class="slot">${chips}</div></div>`;
+  }).join("");
+  return `<div class="${CANDY.length>8?"cmp":""}">${rows}</div>`;
+}
+function render(){
+  const f=document.activeElement&&document.activeElement.id;
+  const vals={};["name","code","lst","fix"].forEach(k=>{vals[k]=(document.getElementById(k)||{}).value});
+  $.innerHTML=view();
+  ["name","code","lst","fix"].forEach(k=>{const el=document.getElementById(k);if(el&&vals[k])el.value=vals[k]});
+  if(!code&&name&&document.getElementById("name")&&!document.getElementById("name").value)document.getElementById("name").value=name;
+  if(f){const el=document.getElementById(f);if(el)el.focus()}
+}
+function view(){
+  const head=`<h1>🏆 S-tier Showdown</h1>`;
+  if(!ready)return head+`<div class="card"><p>Couldn’t connect to the database. Check the Firebase config at the top of the script.</p></div>`;
+  if(!code)return head+`<p>Rank anything with your friends, S-tier to F-tier.</p>
+   <div class="card"><input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
+   <button onclick="create()">Host a new room</button>
+   <p style="margin:14px 0 4px">or join friends</p>
+   <input id="code" maxlength="4" placeholder="ROOM" autocomplete="off">
+   <button onclick="joinClick()">Join room</button><div class="err">${esc(err)}</div></div>`;
+  if(!room)return head+`<p>Connecting to room ${esc(code)}…</p><button class="ghost" onclick="leave()">Back</button>`;
+  const host=room.host===uid;
+  if(room.phase==="lobby"){
+    return head+`<div class="card"><p>Room code</p><div class="roomcode">${esc(code)}</div>
+    <p>${players.length} in the lobby</p><div class="pl">${players.map(p=>`<span>${esc(p.name)}</span>`).join("")}</div></div>
+    ${host?`<div class="card"><b>Lineup</b><p style="margin:4px 0 8px">Paste one entry per line, in running order (e.g. 🇸🇪 Sweden – Song). Leave blank to try the sample list.</p><textarea id="lst" rows="6" placeholder="🇸🇪 Sweden – Song Title">${esc((room.list||[]).map(x=>x.e+" "+x.n).join("\n"))}</textarea><button class="ghost" onclick="saveList()">Save lineup</button><p style="margin:4px 0 0">${CANDY.length} entries ${room.list&&room.list.length?"":"(sample list)"}</p></div><button onclick="start()" ${players.length?"":"disabled"}>Start ranking (${CANDY.length} entries)</button>`:`<p>Waiting for the host to start… ${CANDY.length} entries in the lineup.</p>`}
+    <button class="ghost" onclick="leave()">Leave</button>`;
+  }
+  if(room.phase==="final"){
+    return head+`<h2>Final tier list 🏆</h2><p>Tap an entry to see who ranked it what</p>${board(CANDY.length-1,-1)}${breakdown()}
+    <p>${players.length} rankers · room ${esc(code)}</p><button class="ghost" onclick="leave()">Done</button>`;
+  }
+  const i=room.idx,c=CANDY[i];
+  if(mine[i]==null||revoting===i){
+    return head+`<p>${i+1} of ${CANDY.length} · room ${esc(code)}</p>
+    <div class="card"><div class="big">${c.e}</div><h2 style="margin:6px 0">${esc(c.n)}</h2><p>${mine[i]!=null?"Tap a tier to change your vote":"Where does it rank?"}</p>
+    <div class="tiers">${TIERS.map((T,ti)=>`<button style="background:var(${COL[ti]});${mine[i]===ti?"outline:4px solid var(--ink);":""}" onclick="vote(${ti})">${T}</button>`).join("")}</div>${mine[i]!=null?`<button class="ghost" onclick="revoting=-1;render()">Keep my vote</button>`:""}</div>${fixUI(i,host)}`;
+  }
+  const voted=players.filter(p=>p.votes&&p.votes[i]!=null).length;
+  const all=voted===players.length;
+  return head+`<p>${c.e} ${esc(c.n)} · you chose <b>${TIERS[mine[i]]}</b></p>
+   <h2 style="margin:4px 0">Live results</h2><p style="margin:0 0 8px">Tap an entry for the breakdown</p>${board(i,i)}${breakdown()}<button class="ghost" onclick="revoting=${i};render()">✏️ Change my vote</button>
+   <div class="card"><b>${voted}/${players.length}</b> voted
+   <div class="pl" style="margin-top:8px">${players.map(p=>`<span class="${p.votes&&p.votes[i]!=null?"done":""}">${esc(p.name)} ${p.votes&&p.votes[i]!=null?"✓":"…"}</span>`).join("")}</div>
+   <p style="margin:10px 0 0">${all?(host?"Everyone’s in! Hit the button when you’re ready.":"Everyone’s in! Waiting for the host to move on…"):"Waiting on the rest…"}</p></div>
+   ${host?`<button onclick="next(${i})">${i+1>=CANDY.length?"Show final list":"Next →"}</button>`:""}${fixUI(i,host)}`;
+}
+init();
+</script>
+</body>
+</html>
