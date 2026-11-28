@@ -59,6 +59,7 @@ const FIREBASE_CONFIG={
     appId: "1:644414146262:web:4951c9a9543af301902b77"
 };
 </script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check-compat.js"></script>
 <script>
 let CANDY=[
  {n:"Sour Patch Kids",e:"🟢"},{n:"Reese’s Cups",e:"🥜"},{n:"Skittles",e:"🌈"},
@@ -73,6 +74,7 @@ let db,uid,code=null,name="",room=null,players=[],mine={},err="",advFor=-1,timer
 async function init(){
   try{
     firebase.initializeApp(FIREBASE_CONFIG);
+    firebase.appCheck().activate(new firebase.appCheck.ReCaptchaEnterpriseProvider("6Lc9ljcuAAAAAHI49GZuusv2mRZXH2YS7myAGBgU"), true);
     db=firebase.firestore();
     ready=true;
     try{uid=sessionStorage.getItem("ctid")}catch(e){}
